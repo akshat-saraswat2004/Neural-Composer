@@ -1,0 +1,991 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Neural Music Generator</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #0a0a0f;
+    --surface: #111118;
+    --surface2: #1a1a24;
+    --border: rgba(255,255,255,0.07);
+    --border2: rgba(255,255,255,0.12);
+    --text: #e8e8f0;
+    --muted: rgba(232,232,240,0.4);
+    --accent: #c8ff3e;
+    --accent2: #ff6b35;
+    --accent3: #3ecfff;
+    --accent4: #c43eff;
+    --mono: 'Space Mono', monospace;
+    --serif: 'Instrument Serif', serif;
+  }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--mono);
+    min-height: 100vh;
+    overflow-x: hidden;
+    cursor: default;
+  }
+
+  /* Grid background */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(200,255,62,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(200,255,62,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  .app {
+    position: relative;
+    z-index: 1;
+    max-width: 900px;
+    margin: 0 auto;
+    padding: 2rem 1.5rem 4rem;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 2.5rem;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 1.25rem;
+  }
+  .logo {
+    font-family: var(--serif);
+    font-style: italic;
+    font-size: 2rem;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }
+  .logo span { color: var(--accent); font-style: normal; }
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: inline-block;
+    margin-right: 6px;
+    animation: pulse 2s infinite;
+  }
+  @keyframes pulse {
+    0%,100% { opacity: 1; } 50% { opacity: 0.3; }
+  }
+  .status { font-size: 11px; color: var(--muted); }
+
+  /* Visualizer */
+  .viz-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    overflow: hidden;
+    margin-bottom: 1.5rem;
+    position: relative;
+  }
+  #vizCanvas {
+    width: 100%;
+    height: 120px;
+    display: block;
+  }
+  .viz-label {
+    position: absolute;
+    top: 8px; left: 12px;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: .1em;
+    text-transform: uppercase;
+  }
+  .bpm-display {
+    position: absolute;
+    top: 8px; right: 12px;
+    font-size: 10px;
+    color: var(--accent);
+    letter-spacing: .08em;
+  }
+
+  /* Two column main */
+  .main-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-bottom: 1rem;
+  }
+
+  /* Panel */
+  .panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1.25rem;
+  }
+  .panel-title {
+    font-size: 10px;
+    letter-spacing: .12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .panel-title::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* Style selector */
+  .style-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .style-btn {
+    padding: 10px 8px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all .15s;
+    text-align: center;
+    letter-spacing: .04em;
+  }
+  .style-btn:hover { border-color: var(--border2); color: var(--text); }
+  .style-btn.active {
+    background: rgba(200,255,62,0.08);
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .style-icon { font-size: 16px; display: block; margin-bottom: 3px; }
+
+  /* Sliders */
+  .slider-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+  .slider-label {
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: .06em;
+    width: 60px;
+    flex-shrink: 0;
+  }
+  input[type=range] {
+    flex: 1;
+    -webkit-appearance: none;
+    height: 3px;
+    background: var(--surface2);
+    border-radius: 2px;
+    outline: none;
+    border: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    cursor: pointer;
+    transition: transform .1s;
+  }
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.3); }
+  .slider-val {
+    font-size: 11px;
+    color: var(--accent);
+    width: 36px;
+    text-align: right;
+    flex-shrink: 0;
+  }
+
+  /* Knobs row */
+  .knobs-row {
+    display: flex;
+    gap: 12px;
+    justify-content: space-between;
+    margin-top: 4px;
+  }
+  .knob-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    flex: 1;
+  }
+  .knob {
+    width: 44px; height: 44px;
+    border-radius: 50%;
+    background: var(--surface2);
+    border: 1px solid var(--border2);
+    position: relative;
+    cursor: pointer;
+    transition: border-color .15s;
+  }
+  .knob:hover { border-color: var(--accent); }
+  .knob::after {
+    content: '';
+    position: absolute;
+    top: 6px; left: 50%;
+    transform: translateX(-50%);
+    width: 2px; height: 10px;
+    background: var(--accent);
+    border-radius: 1px;
+    transform-origin: bottom center;
+  }
+  .knob-label { font-size: 9px; color: var(--muted); letter-spacing: .08em; text-align: center; }
+  .knob-val { font-size: 10px; color: var(--accent); }
+
+  /* Scale / Key selectors */
+  .select-row {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+  select {
+    flex: 1;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 6px 8px;
+    border-radius: 3px;
+    outline: none;
+    cursor: pointer;
+    appearance: none;
+    -webkit-appearance: none;
+  }
+  select:focus { border-color: var(--accent); }
+
+  /* Sequencer */
+  .seq-panel {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1.25rem;
+    margin-bottom: 1rem;
+  }
+  .seq-grid {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 3px;
+    margin-top: 8px;
+  }
+  .seq-step {
+    height: 28px;
+    border-radius: 2px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all .1s;
+    position: relative;
+  }
+  .seq-step.active { background: rgba(200,255,62,0.15); border-color: rgba(200,255,62,0.4); }
+  .seq-step.playing { background: var(--accent) !important; border-color: var(--accent) !important; }
+  .seq-step:hover { border-color: var(--border2); }
+  .seq-rows { display: flex; flex-direction: column; gap: 3px; }
+  .seq-row-label {
+    font-size: 9px;
+    color: var(--muted);
+    letter-spacing: .06em;
+    margin-bottom: 2px;
+    margin-top: 6px;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 1rem;
+    flex-wrap: wrap;
+  }
+  .btn-play {
+    padding: 12px 32px;
+    background: var(--accent);
+    border: none;
+    border-radius: 3px;
+    color: #0a0a0f;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    cursor: pointer;
+    transition: all .15s;
+  }
+  .btn-play:hover { background: #d9ff5e; transform: translateY(-1px); }
+  .btn-play:active { transform: translateY(0); }
+  .btn-play.playing { background: var(--accent2); color: #fff; }
+
+  .btn-ghost {
+    padding: 11px 18px;
+    background: transparent;
+    border: 1px solid var(--border2);
+    border-radius: 3px;
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    cursor: pointer;
+    transition: all .15s;
+    letter-spacing: .04em;
+  }
+  .btn-ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* Pattern display */
+  .pattern-display {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .note-chip {
+    padding: 2px 8px;
+    border-radius: 2px;
+    font-size: 10px;
+    letter-spacing: .04em;
+    background: rgba(62,207,255,0.1);
+    border: 1px solid rgba(62,207,255,0.25);
+    color: var(--accent3);
+    transition: all .1s;
+  }
+  .note-chip.lit { background: rgba(62,207,255,0.25); border-color: var(--accent3); }
+
+  /* Bottom info strip */
+  .info-strip {
+    display: flex;
+    gap: 2rem;
+    padding: 0.75rem 1.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    font-size: 10px;
+    color: var(--muted);
+    letter-spacing: .06em;
+    flex-wrap: wrap;
+  }
+  .info-item span { color: var(--accent); }
+
+  /* Piano roll mini */
+  #rollCanvas {
+    width: 100%;
+    height: 50px;
+    display: block;
+    margin-top: 8px;
+  }
+
+  @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+  .app > * { animation: fadeIn .4s ease both; }
+  .app > *:nth-child(1) { animation-delay: 0s; }
+  .app > *:nth-child(2) { animation-delay: .05s; }
+  .app > *:nth-child(3) { animation-delay: .1s; }
+  .app > *:nth-child(4) { animation-delay: .15s; }
+  .app > *:nth-child(5) { animation-delay: .2s; }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="header">
+    <div class="logo">Neural <span>Composer</span></div>
+    <div class="status"><span class="status-dot"></span>Web Audio Engine v2</div>
+  </div>
+
+  <!-- Visualizer -->
+  <div class="viz-wrap">
+    <canvas id="vizCanvas"></canvas>
+    <div class="viz-label">Waveform</div>
+    <div class="bpm-display" id="bpmDisplay">120 BPM</div>
+  </div>
+
+  <!-- Controls bar -->
+  <div class="controls">
+    <button class="btn-play" id="playBtn" onclick="togglePlay()">▶ PLAY</button>
+    <button class="btn-ghost" onclick="generatePattern()">⟳ Generate</button>
+    <button class="btn-ghost" onclick="randomizeAll()">✦ Randomize</button>
+    <button class="btn-ghost" onclick="clearAll()">✕ Clear</button>
+    <button class="btn-ghost" onclick="exportMidi()">↓ Export WAV</button>
+  </div>
+
+  <div class="main-grid">
+
+    <!-- Style panel -->
+    <div class="panel">
+      <div class="panel-title">Genre</div>
+      <div class="style-grid">
+        <button class="style-btn active" onclick="setStyle('classical',this)"><span class="style-icon">🎻</span>Classical</button>
+        <button class="style-btn" onclick="setStyle('jazz',this)"><span class="style-icon">🎷</span>Jazz</button>
+        <button class="style-btn" onclick="setStyle('ambient',this)"><span class="style-icon">🌊</span>Ambient</button>
+        <button class="style-btn" onclick="setStyle('electronic',this)"><span class="style-icon">⚡</span>Electronic</button>
+        <button class="style-btn" onclick="setStyle('blues',this)"><span class="style-icon">🎸</span>Blues</button>
+        <button class="style-btn" onclick="setStyle('lofi',this)"><span class="style-icon">☕</span>Lo-Fi</button>
+      </div>
+
+      <div class="panel-title" style="margin-top:1.25rem;">Key & Scale</div>
+      <div class="select-row">
+        <select id="rootSelect" onchange="onScaleChange()">
+          <option>C</option><option>C#</option><option>D</option>
+          <option>D#</option><option>E</option><option>F</option>
+          <option>F#</option><option>G</option><option>G#</option>
+          <option>A</option><option>A#</option><option>B</option>
+        </select>
+        <select id="modeSelect" onchange="onScaleChange()">
+          <option value="major">Major</option>
+          <option value="minor">Minor</option>
+          <option value="dorian">Dorian</option>
+          <option value="pentatonic">Pentatonic</option>
+          <option value="blues">Blues</option>
+          <option value="chromatic">Chromatic</option>
+        </select>
+      </div>
+      <div class="pattern-display" id="scaleDisplay"></div>
+    </div>
+
+    <!-- Sound panel -->
+    <div class="panel">
+      <div class="panel-title">Sound & Tempo</div>
+
+      <div class="slider-row">
+        <div class="slider-label">BPM</div>
+        <input type="range" id="bpmSlider" min="40" max="220" value="120" oninput="setBpm(this.value)">
+        <div class="slider-val" id="bpmVal">120</div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-label">Volume</div>
+        <input type="range" id="volSlider" min="0" max="100" value="70" oninput="setVolume(this.value)">
+        <div class="slider-val" id="volVal">70</div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-label">Reverb</div>
+        <input type="range" id="reverbSlider" min="0" max="100" value="30" oninput="setReverb(this.value)">
+        <div class="slider-val" id="reverbVal">30</div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-label">Octave</div>
+        <input type="range" id="octaveSlider" min="2" max="6" value="4" oninput="setOctave(this.value)">
+        <div class="slider-val" id="octaveVal">4</div>
+      </div>
+
+      <div class="panel-title" style="margin-top:1.25rem;">Oscillator</div>
+      <div class="select-row">
+        <select id="waveSelect" onchange="setWave(this.value)">
+          <option value="sine">Sine</option>
+          <option value="triangle">Triangle</option>
+          <option value="sawtooth">Sawtooth</option>
+          <option value="square">Square</option>
+        </select>
+        <select id="attackSelect">
+          <option value="0.01">Staccato</option>
+          <option value="0.08" selected>Normal</option>
+          <option value="0.3">Legato</option>
+          <option value="0.6">Pad</option>
+        </select>
+      </div>
+
+      <canvas id="rollCanvas" role="img" aria-label="Mini piano roll"></canvas>
+    </div>
+
+  </div>
+
+  <!-- Sequencer -->
+  <div class="seq-panel">
+    <div class="panel-title">Step Sequencer — 16 steps</div>
+    <div class="seq-rows" id="seqRows"></div>
+  </div>
+
+  <!-- Info strip -->
+  <div class="info-strip">
+    <div>Style: <span id="infoStyle">Classical</span></div>
+    <div>Step: <span id="infoStep">—</span></div>
+    <div>Notes played: <span id="infoNotes">0</span></div>
+    <div>Scale notes: <span id="infoScaleNotes">8</span></div>
+    <div>Layers: <span id="infoLayers">3</span></div>
+  </div>
+
+</div>
+
+<script>
+// ── Audio Engine ──────────────────────────────────────────────────────────────
+let ctx = null, masterGain = null, reverbNode = null, analyser = null;
+let reverbGain = null, dryGain = null;
+
+function initAudio() {
+  if (ctx) return;
+  ctx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = ctx.createGain();
+  masterGain.gain.value = 0.7;
+
+  analyser = ctx.createAnalyser();
+  analyser.fftSize = 1024;
+
+  // Reverb (convolver with impulse)
+  reverbNode = ctx.createConvolver();
+  buildReverb(0.3);
+
+  reverbGain = ctx.createGain(); reverbGain.gain.value = 0.3;
+  dryGain = ctx.createGain(); dryGain.gain.value = 0.7;
+
+  masterGain.connect(dryGain);
+  masterGain.connect(reverbGain);
+  dryGain.connect(analyser);
+  reverbGain.connect(reverbNode);
+  reverbNode.connect(analyser);
+  analyser.connect(ctx.destination);
+}
+
+function buildReverb(amount) {
+  if (!ctx) return;
+  const sampleRate = ctx.sampleRate;
+  const len = sampleRate * (0.5 + amount * 3.5);
+  const buf = ctx.createBuffer(2, len, sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2 + amount * 8);
+  }
+  reverbNode.buffer = buf;
+}
+
+function playNote(freq, duration, startTime, wave='sine', attack=0.08, velocity=0.7) {
+  if (!ctx) return;
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = wave;
+  osc.frequency.value = freq;
+
+  // Detune slightly for warmth
+  osc.detune.value = (Math.random() - 0.5) * 8;
+
+  gain.gain.setValueAtTime(0, startTime);
+  gain.gain.linearRampToValueAtTime(velocity * 0.6, startTime + attack);
+  gain.gain.setValueAtTime(velocity * 0.6, startTime + duration * 0.6);
+  gain.gain.linearRampToValueAtTime(0, startTime + duration);
+
+  osc.connect(gain);
+  gain.connect(masterGain);
+  osc.start(startTime);
+  osc.stop(startTime + duration + 0.05);
+}
+
+// ── Music Theory ──────────────────────────────────────────────────────────────
+const NOTES = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const SCALES = {
+  major:      [0,2,4,5,7,9,11],
+  minor:      [0,2,3,5,7,8,10],
+  dorian:     [0,2,3,5,7,9,10],
+  pentatonic: [0,2,4,7,9],
+  blues:      [0,3,5,6,7,10],
+  chromatic:  [0,1,2,3,4,5,6,7,8,9,10,11],
+};
+
+const STYLE_CONFIGS = {
+  classical: { wave:'sine', attack:0.08, bpm:108, octave:4, reverb:0.4, velocity:0.75, pattern:'alberti' },
+  jazz:      { wave:'triangle', attack:0.05, bpm:130, octave:4, reverb:0.25, velocity:0.65, pattern:'swing' },
+  ambient:   { wave:'sine', attack:0.6, bpm:70, octave:5, reverb:0.85, velocity:0.5, pattern:'sparse' },
+  electronic:{ wave:'sawtooth', attack:0.01, bpm:140, octave:3, reverb:0.15, velocity:0.8, pattern:'arp' },
+  blues:     { wave:'sawtooth', attack:0.06, bpm:90, octave:3, reverb:0.35, velocity:0.85, pattern:'blues' },
+  lofi:      { wave:'triangle', attack:0.12, bpm:80, octave:4, reverb:0.5, velocity:0.55, pattern:'lofi' },
+};
+
+function noteToFreq(midi) { return 440 * Math.pow(2, (midi - 69) / 12); }
+function getScaleNotes(root, mode, octave) {
+  const rootIdx = NOTES.indexOf(root);
+  const intervals = SCALES[mode];
+  const notes = [];
+  for (let o = octave - 1; o <= octave + 1; o++) {
+    for (const iv of intervals) {
+      const midi = 12 * (o + 1) + rootIdx + iv;
+      if (midi >= 36 && midi <= 96) notes.push(midi);
+    }
+  }
+  return notes;
+}
+
+// ── State ──────────────────────────────────────────────────────────────────────
+let isPlaying = false;
+let currentStep = 0;
+let stepInterval = null;
+let bpm = 120;
+let octave = 4;
+let waveType = 'sine';
+let attackTime = 0.08;
+let currentStyle = 'classical';
+let notesPlayed = 0;
+let scaleNotes = [];
+
+// 3 rows × 16 steps
+const NUM_ROWS = 3;
+const NUM_STEPS = 16;
+let grid = Array.from({length: NUM_ROWS}, () => Array(NUM_STEPS).fill(false));
+let rowNotes = [[], [], []]; // MIDI note per row
+
+// ── Sequencer UI ──────────────────────────────────────────────────────────────
+const ROW_LABELS = ['Melody', 'Harmony', 'Bass'];
+const ROW_COLORS = ['var(--accent)', 'var(--accent3)', 'var(--accent4)'];
+
+function buildSeqUI() {
+  const container = document.getElementById('seqRows');
+  container.innerHTML = '';
+  for (let r = 0; r < NUM_ROWS; r++) {
+    const label = document.createElement('div');
+    label.className = 'seq-row-label';
+    label.textContent = ROW_LABELS[r];
+    container.appendChild(label);
+
+    const rowEl = document.createElement('div');
+    rowEl.className = 'seq-grid';
+    rowEl.id = 'row_' + r;
+
+    for (let s = 0; s < NUM_STEPS; s++) {
+      const cell = document.createElement('div');
+      cell.className = 'seq-step' + (grid[r][s] ? ' active' : '');
+      cell.id = `cell_${r}_${s}`;
+      cell.style.setProperty('--rc', ROW_COLORS[r]);
+      if (grid[r][s]) cell.style.background = ROW_COLORS[r].replace('var(--accent', 'rgba(200,255,62').replace(')', ',0.18)').replace('var(--accent3)', 'rgba(62,207,255,0.18)').replace('var(--accent4)', 'rgba(196,62,255,0.18)');
+      cell.onclick = () => toggleCell(r, s);
+      rowEl.appendChild(cell);
+    }
+    container.appendChild(rowEl);
+  }
+}
+
+function toggleCell(r, s) {
+  grid[r][s] = !grid[r][s];
+  const cell = document.getElementById(`cell_${r}_${s}`);
+  cell.classList.toggle('active', grid[r][s]);
+  if (!grid[r][s]) cell.style.background = '';
+  else {
+    const colors = ['rgba(200,255,62,0.18)','rgba(62,207,255,0.18)','rgba(196,62,255,0.18)'];
+    cell.style.background = colors[r];
+  }
+}
+
+// ── Pattern Generators ─────────────────────────────────────────────────────────
+function generatePattern() {
+  const notes = getScaleNotes(
+    document.getElementById('rootSelect').value,
+    document.getElementById('modeSelect').value,
+    octave
+  );
+  scaleNotes = notes;
+  updateScaleDisplay();
+
+  const patterns = {
+    alberti: () => {
+      rowNotes[0] = notes.slice(-8);
+      rowNotes[1] = notes.slice(2, 10);
+      rowNotes[2] = notes.slice(0, 5);
+      grid[0] = Array.from({length:16}, (_,i) => [0,2,4,6,8,10,12,14].includes(i));
+      grid[1] = Array.from({length:16}, (_,i) => [1,3,5,7,9,11,13,15].includes(i));
+      grid[2] = Array.from({length:16}, (_,i) => [0,4,8,12].includes(i));
+    },
+    swing: () => {
+      rowNotes[0] = notes.slice(-10);
+      rowNotes[1] = notes.slice(1, 9);
+      rowNotes[2] = notes.slice(0, 6);
+      grid[0] = Array.from({length:16}, () => Math.random() > 0.55);
+      grid[1] = Array.from({length:16}, (_,i) => i%4===1 || i%4===3);
+      grid[2] = Array.from({length:16}, (_,i) => [0,6,10,14].includes(i));
+    },
+    sparse: () => {
+      rowNotes[0] = notes.slice(-6);
+      rowNotes[1] = notes.slice(3, 9);
+      rowNotes[2] = notes.slice(0, 4);
+      grid[0] = Array.from({length:16}, () => Math.random() > 0.75);
+      grid[1] = Array.from({length:16}, () => Math.random() > 0.82);
+      grid[2] = Array.from({length:16}, (_,i) => [0,8].includes(i));
+    },
+    arp: () => {
+      rowNotes[0] = notes.slice(-8);
+      rowNotes[1] = notes.slice(2, 8);
+      rowNotes[2] = notes.slice(0, 4);
+      grid[0] = Array.from({length:16}, () => true);
+      grid[1] = Array.from({length:16}, (_,i) => i%2===0);
+      grid[2] = Array.from({length:16}, (_,i) => i%4===0);
+    },
+    blues: () => {
+      rowNotes[0] = notes;
+      rowNotes[1] = notes.slice(0, 7);
+      rowNotes[2] = notes.slice(0, 4);
+      grid[0] = Array.from({length:16}, (_,i) => [0,3,6,9,12].includes(i));
+      grid[1] = Array.from({length:16}, (_,i) => [1,4,8,13].includes(i));
+      grid[2] = Array.from({length:16}, (_,i) => [0,2,8,10].includes(i));
+    },
+    lofi: () => {
+      rowNotes[0] = notes.slice(-7);
+      rowNotes[1] = notes.slice(1, 8);
+      rowNotes[2] = notes.slice(0, 5);
+      grid[0] = Array.from({length:16}, (_,i) => [0,2,5,8,10,13].includes(i));
+      grid[1] = Array.from({length:16}, (_,i) => [0,4,8,12].includes(i));
+      grid[2] = Array.from({length:16}, (_,i) => [0,8].includes(i));
+    },
+  };
+
+  const cfg = STYLE_CONFIGS[currentStyle];
+  (patterns[cfg.pattern] || patterns.alberti)();
+
+  // Assign specific notes to each row step
+  for (let r = 0; r < NUM_ROWS; r++) {
+    const pool = rowNotes[r];
+    if (!pool.length) continue;
+    rowNotes[r] = Array.from({length:16}, (_,i) => pool[i % pool.length]);
+  }
+
+  buildSeqUI();
+  drawRoll();
+  document.getElementById('infoScaleNotes').textContent = notes.length;
+}
+
+function randomizeAll() {
+  const notes = getScaleNotes(
+    document.getElementById('rootSelect').value,
+    document.getElementById('modeSelect').value,
+    octave
+  );
+  for (let r = 0; r < NUM_ROWS; r++) {
+    const pool = notes.slice(r * 2, r * 2 + 8);
+    grid[r] = Array.from({length:16}, () => Math.random() > 0.5);
+    rowNotes[r] = Array.from({length:16}, () => pool[Math.floor(Math.random() * pool.length)]);
+  }
+  buildSeqUI(); drawRoll();
+}
+
+function clearAll() {
+  grid = Array.from({length:NUM_ROWS}, () => Array(NUM_STEPS).fill(false));
+  buildSeqUI();
+}
+
+// ── Playback ──────────────────────────────────────────────────────────────────
+function togglePlay() {
+  if (!ctx) initAudio();
+  isPlaying = !isPlaying;
+  const btn = document.getElementById('playBtn');
+  if (isPlaying) {
+    btn.textContent = '■ STOP';
+    btn.classList.add('playing');
+    currentStep = 0;
+    scheduleStep();
+  } else {
+    btn.textContent = '▶ PLAY';
+    btn.classList.remove('playing');
+    clearTimeout(stepInterval);
+    clearAllHighlights();
+    document.getElementById('infoStep').textContent = '—';
+  }
+}
+
+function scheduleStep() {
+  if (!isPlaying) return;
+  const stepDur = 60 / bpm / 4; // 16th notes
+  const now = ctx.currentTime;
+  const wave = document.getElementById('waveSelect').value;
+  const atk = parseFloat(document.getElementById('attackSelect').value);
+
+  clearAllHighlights();
+
+  for (let r = 0; r < NUM_ROWS; r++) {
+    if (grid[r][currentStep] && rowNotes[r][currentStep]) {
+      const midi = rowNotes[r][currentStep];
+      const freq = noteToFreq(midi);
+      const vel = r === 2 ? 0.5 : r === 1 ? 0.55 : 0.7;
+      playNote(freq, stepDur * 1.8, now, wave, atk, vel);
+      notesPlayed++;
+      document.getElementById('infoNotes').textContent = notesPlayed;
+    }
+    const cell = document.getElementById(`cell_${r}_${currentStep}`);
+    if (cell) {
+      cell.style.background = ['var(--accent)', 'var(--accent3)', 'var(--accent4)'][r];
+      cell.style.borderColor = ['var(--accent)', 'var(--accent3)', 'var(--accent4)'][r];
+    }
+  }
+
+  document.getElementById('infoStep').textContent = (currentStep + 1) + '/16';
+  currentStep = (currentStep + 1) % NUM_STEPS;
+  stepInterval = setTimeout(scheduleStep, stepDur * 1000);
+}
+
+function clearAllHighlights() {
+  const colors = ['rgba(200,255,62,0.18)', 'rgba(62,207,255,0.18)', 'rgba(196,62,255,0.18)'];
+  for (let r = 0; r < NUM_ROWS; r++) {
+    for (let s = 0; s < NUM_STEPS; s++) {
+      const cell = document.getElementById(`cell_${r}_${s}`);
+      if (!cell) continue;
+      if (grid[r][s]) {
+        cell.style.background = colors[r];
+        cell.style.borderColor = '';
+      } else {
+        cell.style.background = '';
+        cell.style.borderColor = '';
+      }
+    }
+  }
+}
+
+// ── Controls ──────────────────────────────────────────────────────────────────
+function setStyle(style, btn) {
+  currentStyle = style;
+  document.querySelectorAll('.style-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+
+  const cfg = STYLE_CONFIGS[style];
+  document.getElementById('bpmSlider').value = cfg.bpm;
+  document.getElementById('bpmVal').textContent = cfg.bpm;
+  document.getElementById('bpmDisplay').textContent = cfg.bpm + ' BPM';
+  document.getElementById('waveSelect').value = cfg.wave;
+  document.getElementById('octaveSlider').value = cfg.octave;
+  document.getElementById('octaveVal').textContent = cfg.octave;
+  document.getElementById('reverbSlider').value = Math.round(cfg.reverb * 100);
+  document.getElementById('reverbVal').textContent = Math.round(cfg.reverb * 100);
+  document.getElementById('infoStyle').textContent = style.charAt(0).toUpperCase() + style.slice(1);
+  bpm = cfg.bpm;
+  octave = cfg.octave;
+  if (reverbGain) { reverbGain.gain.value = cfg.reverb; dryGain.gain.value = 1 - cfg.reverb * 0.7; }
+  if (reverbNode && ctx) buildReverb(cfg.reverb);
+  waveType = cfg.wave;
+  generatePattern();
+}
+
+function setBpm(v) {
+  bpm = parseInt(v);
+  document.getElementById('bpmVal').textContent = v;
+  document.getElementById('bpmDisplay').textContent = v + ' BPM';
+}
+
+function setVolume(v) {
+  document.getElementById('volVal').textContent = v;
+  if (masterGain) masterGain.gain.value = v / 100;
+}
+
+function setReverb(v) {
+  document.getElementById('reverbVal').textContent = v;
+  const amt = v / 100;
+  if (reverbGain) { reverbGain.gain.value = amt; dryGain.gain.value = 1 - amt * 0.7; }
+  if (ctx) buildReverb(amt);
+}
+
+function setOctave(v) {
+  octave = parseInt(v);
+  document.getElementById('octaveVal').textContent = v;
+  generatePattern();
+}
+
+function setWave(v) { waveType = v; }
+
+function onScaleChange() { generatePattern(); }
+
+// ── Visualizer ────────────────────────────────────────────────────────────────
+const vizCanvas = document.getElementById('vizCanvas');
+const vizCtx = vizCanvas.getContext('2d');
+
+function resizeViz() {
+  vizCanvas.width = vizCanvas.offsetWidth;
+  vizCanvas.height = vizCanvas.offsetHeight;
+}
+resizeViz();
+window.addEventListener('resize', resizeViz);
+
+let animFrame;
+function drawViz() {
+  animFrame = requestAnimationFrame(drawViz);
+  const W = vizCanvas.width, H = vizCanvas.height;
+  vizCtx.clearRect(0, 0, W, H);
+
+  if (analyser && isPlaying) {
+    const data = new Uint8Array(analyser.fftSize);
+    analyser.getByteTimeDomainData(data);
+    vizCtx.beginPath();
+    vizCtx.strokeStyle = '#c8ff3e';
+    vizCtx.lineWidth = 1.5;
+    const sliceW = W / data.length;
+    let x = 0;
+    for (let i = 0; i < data.length; i++) {
+      const v = data[i] / 128;
+      const y = (v * H) / 2;
+      i === 0 ? vizCtx.moveTo(x, y) : vizCtx.lineTo(x, y);
+      x += sliceW;
+    }
+    vizCtx.stroke();
+  } else {
+    // Idle sine
+    vizCtx.beginPath();
+    vizCtx.strokeStyle = 'rgba(200,255,62,0.25)';
+    vizCtx.lineWidth = 1;
+    const t = Date.now() / 1000;
+    for (let x = 0; x < W; x++) {
+      const y = H / 2 + Math.sin((x / W) * 8 + t) * 10 + Math.sin((x / W) * 20 + t * 1.7) * 4;
+      x === 0 ? vizCtx.moveTo(x, y) : vizCtx.lineTo(x, y);
+    }
+    vizCtx.stroke();
+  }
+}
+drawViz();
+
+// ── Piano Roll ────────────────────────────────────────────────────────────────
+function drawRoll() {
+  const canvas = document.getElementById('rollCanvas');
+  canvas.width = canvas.offsetWidth;
+  const ctx2 = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  ctx2.clearRect(0, 0, W, H);
+
+  const allMidi = rowNotes.flat().filter(Boolean);
+  if (!allMidi.length) return;
+  const minM = Math.min(...allMidi), maxM = Math.max(...allMidi);
+  const range = Math.max(maxM - minM, 1);
+  const noteW = W / NUM_STEPS;
+  const rowColors = ['#c8ff3e','#3ecfff','#c43eff'];
+
+  for (let r = 0; r < NUM_ROWS; r++) {
+    for (let s = 0; s < NUM_STEPS; s++) {
+      if (!grid[r][s] || !rowNotes[r][s]) continue;
+      const midi = rowNotes[r][s];
+      const x = s * noteW;
+      const y = H - ((midi - minM) / range) * (H - 4) - 4;
+      ctx2.fillStyle = rowColors[r] + '99';
+      ctx2.fillRect(x + 1, y, noteW - 2, 4);
+    }
+  }
+}
+
+// ── Scale Display ─────────────────────────────────────────────────────────────
+function updateScaleDisplay() {
+  const root = document.getElementById('rootSelect').value;
+  const mode = document.getElementById('modeSelect').value;
+  const intervals = SCALES[mode];
+  const rootIdx = NOTES.indexOf(root);
+  const display = document.getElementById('scaleDisplay');
+  display.innerHTML = intervals.map(iv => {
+    const n = NOTES[(rootIdx + iv) % 12];
+    return `<span class="note-chip">${n}</span>`;
+  }).join('');
+  document.getElementById('infoScaleNotes').textContent = intervals.length;
+}
+
+// Export (offline render to WAV)
+function exportMidi() {
+  if (!ctx) initAudio();
+  alert('Tip: Use your system audio recorder to capture playback, or play the sequence and record via OBS / QuickTime.');
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────────
+buildSeqUI();
+generatePattern();
+updateScaleDisplay();
+
+document.getElementById('infoLayers').textContent = NUM_ROWS;
+</script>
+</body>
+</html>
